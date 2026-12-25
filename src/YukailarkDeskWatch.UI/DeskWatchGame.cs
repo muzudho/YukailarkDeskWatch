@@ -13,14 +13,14 @@ using YukailarkDeskWatch.Core;
 namespace YukailarkDeskWatch.UI;
 
 /// <summary>Portable DesktopGL screen. The Windows host supplies only OS services and font rasterization.</summary>
-public class DeskWatchGame : Game
+public partial class DeskWatchGame : Game
 {
     public const int LogicalWidth = 1000, LogicalHeight = 740, RowsPerPage = 4;
     private readonly GraphicsDeviceManager graphics;
     private readonly IDesktopServices desktop;
     private readonly ITextRasterizer rasterizer;
     private readonly ConcurrentQueue<Action> commands = new();
-    private readonly StationeryInput input = new();
+    private StationeryInput input = new();
     private readonly UiViewport viewport = new();
     private readonly List<WatchButton> buttons = [];
     private readonly StationeryTheme theme = StationeryTheme.Light;
@@ -61,6 +61,7 @@ public class DeskWatchGame : Game
         Add("next", 148, 506, 100, 34, "次へ", () => page = Math.Min(PageCount - 1, page + 1));
         Add("startup", 30, 558, 940, 42, "サインイン時に自動起動する", ChangeStartup, true);
         Add("notifications", 30, 614, 940, 42, "空き容量が 10% 未満になったら通知する", () => Session.SetNotifications(!Session.Notifications), true);
+        InitializeInvestigation();
         Session.LowSpace += NotifyLowSpace;
     }
 
@@ -127,6 +128,7 @@ public class DeskWatchGame : Game
         if (hidden && SdlWindowVisibility.IsVisible(Window.Handle)) SdlWindowVisibility.Hide(Window.Handle);
         while (commands.TryDequeue(out var command)) command();
         Session.Tick(DateTimeOffset.UtcNow);
+        UpdateInvestigation();
         page = Math.Clamp(page, 0, PageCount - 1);
         buttons[0].Model.IsEnabled = !Session.IsChecking;
         buttons[3].Model.IsEnabled = page > 0;
@@ -136,9 +138,9 @@ public class DeskWatchGame : Game
         buttons[6].Model.IsSelected = Session.Notifications;
         var mouse = Mouse.GetState();
         var keys = Keyboard.GetState();
-        bool active = IsActive && !hidden;
+        bool active = IsActive && !hidden && folderPicker is null;
         UpdateViewport();
-        input.Update(buttons, active, viewport.ToLogical(new(mouse.X, mouse.Y)), mouse.LeftButton == ButtonState.Pressed, keys);
+        input.Update(buttons.Where(button => button.IsVisible).ToArray(), active, viewport.ToLogical(new(mouse.X, mouse.Y)), mouse.LeftButton == ButtonState.Pressed, keys);
         if (active && wasActive && keys.IsKeyDown(Keys.Escape) && previousKeys.IsKeyUp(Keys.Escape)) HideWindow();
         previousKeys = keys;
         wasActive = active;
@@ -162,18 +164,22 @@ public class DeskWatchGame : Game
         sprites.Begin(samplerState: SamplerState.LinearClamp, transformMatrix: transform);
         Fill(new(0, 0, LogicalWidth, LogicalHeight), theme.Background);
         Fill(new(0, 0, 8, LogicalHeight), theme.Accent);
-        Label("Yukailark's Desk Watch", new(30, 20, 850, 40), 30, true);
-        Label($"ドライブの空き容量を見守ります  /  {Session.Readings.Count} ドライブ", new(32, 65, 850, 26), 17);
-        DrawDriveTable();
-        Label($"{page + 1} / {PageCount} ページ", new(272, 506, 360, 34), 16);
-        foreach (var button in buttons) DrawButton(button);
+        Label("Yukailark's Desk Watch", new(30, 20, 600, 40), 30, true);
+        if (investigationPage) DrawInvestigation();
+        else
+        {
+            Label($"ドライブの空き容量を見守ります  /  {Session.Readings.Count} ドライブ", new(32, 65, 850, 26), 17);
+            DrawDriveTable();
+            Label($"{page + 1} / {PageCount} ページ", new(272, 506, 360, 34), 16);
+        }
+        foreach (var button in buttons.Where(button => button.IsVisible)) DrawButton(button);
         string status = Session.IsChecking ? "容量を確認しています…" : Session.LastChecked is { } last
             ? $"最終確認: {last.ToLocalTime():yyyy/MM/dd HH:mm:ss}  ／  5 分ごとに確認" : "確認を待っています…";
-        Label(status, new(30, 674, 800, 24), 16);
+        Label(investigationPage ? InvestigationFooter : status, new(30, 674, 940, 24), 16);
         string? notice = Session.Notice ?? (AppLog.LastWriteError is null ? null : "ログの保存に失敗しています。保存先の権限・空き容量を確認してください。");
-        if (notice is not null) Label(notice, new(30, 705, 810, 24), 15, color: new(164, 68, 42));
-        else Label("× / Esc でトレイへ収納   ・   Tab と Enter / Space でも操作できます", new(30, 705, 810, 24), 14);
-        string version = GetType().Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.2.0";
+        if (notice is not null && !investigationPage) Label(notice, new(30, 705, 810, 24), 15, color: new(164, 68, 42));
+        else Label(investigationPage ? "論理容量の合計です。圧縮・ハードリンク等によりドライブ使用量とは異なります。" : "× / Esc でトレイへ収納   ・   Tab と Enter / Space でも操作できます", new(30, 705, 810, 24), 14);
+        string version = GetType().Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.3.0";
         Label("v" + version, new(875, 700, 100, 26), 15);
         sprites.End();
         text.EndFrame();
@@ -215,6 +221,11 @@ public class DeskWatchGame : Game
     private void DrawButton(WatchButton button) => StationeryButtonRenderer.Draw(button.Model, Fill, Outline, (bounds, color) =>
     {
         var rectangle = Rect(bounds);
+        if (button.Id.StartsWith("tree-row-", StringComparison.Ordinal))
+        {
+            DrawFolderRow(button, rectangle, color);
+            return;
+        }
         if (button.IsCheckbox)
         {
             var check = new ScreenRectangle(bounds.X + 13, bounds.Y + 10, 22, 22);
@@ -291,6 +302,7 @@ public class DeskWatchGame : Game
         if (disposing)
         {
             Session.LowSpace -= NotifyLowSpace;
+            Investigation.Dispose();
             text?.Dispose(); pixel?.Dispose(); sprites?.Dispose();
         }
         base.Dispose(disposing);

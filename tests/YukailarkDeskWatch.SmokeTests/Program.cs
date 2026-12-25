@@ -14,9 +14,11 @@ internal static class Program
         if (args.Contains("--verify-folder-opening")) { FolderOpenTests.Run(); return; }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        if (args.Contains("--verify-native-folder-picker")) { RunNativeFolderPicker(); return; }
         RunScreen(false);
         RunScreen(true);
         RunWindowsTray();
+        RunInvestigation();
     }
 
     private static void RunWindowsTray()
@@ -60,6 +62,30 @@ internal static class Program
         var thread = (Thread)typeof(WindowsDesktopServices).GetField("thread", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(desktop)!;
         Assert(!thread.IsAlive, "tray thread terminates");
         Console.WriteLine("PASS: real Windows tray show, refresh, exit and thread cleanup");
+    }
+
+    private static void RunNativeFolderPicker()
+    {
+        string root = Path.Combine(AppContext.BaseDirectory, "native-picker-test", "選択テスト");
+        Directory.CreateDirectory(root);
+        var monitor = new WatchSession(new(Path.Combine(root, "settings")), () => Task.FromResult<IReadOnlyList<DriveReading>>([]));
+        using var desktop = new WindowsDesktopServices();
+        using var game = new DeskWatchGame(desktop, new WindowsTextRasterizer("Meiryo"), monitor);
+        desktop.Attach(game);
+        Task<string?> selected = desktop.ChooseFolderAsync(root);
+        var deadline = DateTime.UtcNow.AddMinutes(3);
+        bool complete = false;
+        game.Updated += () =>
+        {
+            if (DateTime.UtcNow > deadline) throw new Exception("Native folder picker timed out.");
+            if (complete || !selected.IsCompleted) return;
+            Assert(string.Equals(selected.GetAwaiter().GetResult(), root, StringComparison.OrdinalIgnoreCase), "native picker returns selected test folder");
+            complete = true;
+            game.RequestExit();
+        };
+        game.Run();
+        Assert(complete, "native folder selection completed");
+        Console.WriteLine("PASS: native Windows folder picker returns selected Japanese test path");
     }
 
     private static void RunScreen(bool background)
@@ -116,13 +142,78 @@ internal static class Program
     }
 
     private static void Assert(bool condition, string message) { if (!condition) throw new Exception("FAIL: " + message); }
+    private static void RunInvestigation()
+    {
+        string root = Path.Combine(AppContext.BaseDirectory, "investigation-ui-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        for (int index = 1; index <= 5; index++)
+        {
+            string directory = Path.Combine(root, "フォルダー " + index);
+            Directory.CreateDirectory(directory);
+            using var file = File.Create(Path.Combine(directory, "sample.bin"));
+            file.SetLength(index * 1024L);
+        }
+        File.WriteAllBytes(Path.Combine(root, "direct.bin"), new byte[100]);
+        var desktop = new TestDesktop { FolderChoice = root };
+        var monitor = new WatchSession(new(Path.Combine(root, "settings-outside-scan")), () => Task.FromResult<IReadOnlyList<DriveReading>>([]));
+        using var game = new DeskWatchGame(desktop, new WindowsTextRasterizer("Meiryo"), monitor);
+        int stage = 0, renders = 0;
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        game.Updated += () =>
+        {
+            if (DateTime.UtcNow > deadline) throw new Exception("Investigation UI integration timed out.");
+            if (stage == 0)
+            {
+                Assert(!game.Investigation.IsRunning, "opening screen never starts full scan");
+                Click("investigate-tab"); Click("choose-folder"); stage = 1;
+            }
+            else if (stage == 1 && game.Investigation.SelectedPath is not null)
+            {
+                Assert(game.IsInvestigationPage && game.Buttons.Single(button => button.Id == "start-scan").Model.IsEnabled, "selected folder ready for explicit start");
+                Click("start-scan"); stage = 2;
+            }
+            else if (stage == 2 && game.Investigation.Result is { } result)
+            {
+                Assert(result.Root.TotalBytes == 15460 && result.Root.OtherFolderBytes == 3072 && result.Root.DirectFileBytes == 100, "rendered investigation totals");
+                Assert(game.FolderTree.Rows.Any(row => row.Kind == FolderTreeRowKind.OtherFolders), "Other rows available");
+                stage = 3;
+            }
+            else if (stage == 4)
+            {
+                Click("tree-collapse");
+                Assert(game.FolderTree.Rows.Count == 1, "collapse results without rescanning");
+                Click("tree-row-0");
+                Assert(game.FolderTree.Rows.Count > 1, "expand cached root");
+                Click("tree-default");
+                Click("start-scan"); Click("cancel-scan"); stage = 5;
+            }
+            else if (stage == 5 && game.Investigation.State == InvestigationState.Cancelled)
+            {
+                Assert(game.Investigation.Result is null && !game.Investigation.IsRunning, "cancelled scan does not publish partial result");
+                game.RequestExit(); stage = 6;
+            }
+        };
+        game.FrameRendered += () =>
+        {
+            if (stage != 3 || ++renders < 2) return;
+            game.SaveScreenshot(Path.Combine(root, "investigation-screen.png")); stage = 4;
+        };
+        game.Run();
+        Assert(stage == 6, "investigation UI completes");
+        Console.WriteLine("PASS: folder picker dispatch, manual start, top-three/Other/direct-file display, cached expansion, cancellation and elapsed-time UI");
+        Console.WriteLine("Screenshot: " + Path.Combine(root, "investigation-screen.png"));
+        void Click(string id) => game.Buttons.Single(button => button.Id == id).Click();
+    }
+
     private sealed class TestDesktop : IDesktopServices
     {
         public bool StartupAvailable => false;
         public bool StartupEnabled => false;
         public int OpenedLogs, Notifications;
+        public string? FolderChoice;
         public void SetStartup(bool enabled) => throw new NotSupportedException();
         public void OpenLogFolder() => OpenedLogs++;
         public void NotifyLowSpace(DriveReading reading) => Notifications++;
+        public Task<string?> ChooseFolderAsync(string? initialPath) => Task.FromResult(FolderChoice);
     }
 }

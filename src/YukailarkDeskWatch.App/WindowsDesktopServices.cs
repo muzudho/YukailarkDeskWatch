@@ -17,6 +17,27 @@ internal sealed class WindowsDesktopServices : IDesktopServices, IDisposable
     public void SetStartup(bool enabled) => StartupRegistration.SetEnabled(enabled);
     public void OpenLogFolder() => FolderOpener.Open(AppLog.DirectoryPath);
 
+    public Task<string?> ChooseFolderAsync(string? initialPath)
+    {
+        if (context is null) throw new InvalidOperationException("Windows ホストが起動していません。");
+        var selected = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        context.Post(_ =>
+        {
+            try
+            {
+                using var dialog = new FolderBrowserDialog
+                {
+                    Description = "容量を調べるフォルダーを選択してください",
+                    UseDescriptionForTitle = true, ShowNewFolderButton = false,
+                    SelectedPath = initialPath ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+                };
+                selected.TrySetResult(dialog.ShowDialog() == DialogResult.OK ? dialog.SelectedPath : null);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { selected.TrySetException(ex); }
+        }, null);
+        return selected.Task;
+    }
+
     public void Attach(DeskWatchGame game)
     {
         thread = new Thread(() =>

@@ -9,6 +9,10 @@
 | YukailarkDeskWatch.UI | net10.0 | MonoGame DesktopGL の画面、表示・収納、ページ切り替え、入力処理 |
 | YukailarkDeskWatch.App | net10.0-windows | Windows の起動点、トレイ、レジストリーによる自動起動、Explorer、Windows フォント描画 |
 
+v0.3.0 のフォルダー調査は Core の FolderScanner / FolderInvestigation と UI の FolderTreeView / DeskWatchGame.Investigation に分離する。
+Windows のフォルダー選択ダイアログは IDesktopServices の非同期メソッドからトレイスレッドへ依頼し、ダイアログ表示中は背後の画面入力を抑止する。
+仕様と制限は [フォルダー調査](FOLDER-INVESTIGATION.md) を参照。
+
 画面のための Form・DataGridView・CheckBox は使用しない。Windows ホストでは NotifyIcon、ContextMenuStrip、Windows の致命的エラーダイアログのために Windows Forms を参照する。
 Core と UI は Windows Forms・Win32・レジストリー・System.Drawing に依存しない。
 
@@ -39,8 +43,9 @@ Windows のトレイは専用 STA スレッドでメッセージループを動�
 
 画面の × は Game.OnExiting をキャンセルして SDL のウィンドウを隠す。
 トレイの［終了］と Windows のセッション終了要求では完全に終了する。
-収納中は描画を省略し、更新頻度を2回/秒へ落とす。表示中は30回/秒。
+収納中は描画を省略し、更新頻度を2回/秒へ落とす。表示中は30回/秒、フォルダー集計中は10回/秒。
 ドライブ計測は表示・収納にかかわらず5分間隔。
+全探索は利用者が開始した1件だけを別スレッドで実行し、約20 msごとに180 msの待機を挟む。結果は完了後にだけ公開し、キャンセルと終了時は列挙子を解放する。
 
 ## 入力
 

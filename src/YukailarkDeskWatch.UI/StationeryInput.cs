@@ -4,7 +4,15 @@ using StationeryUI.Controls;
 
 namespace YukailarkDeskWatch.UI;
 
-public sealed record WatchButton(string Id, IconButtonModel Model, string Label, Action Click, bool IsCheckbox = false);
+public sealed class WatchButton(string id, IconButtonModel model, string label, Action click, bool isCheckbox = false)
+{
+    public string Id { get; } = id;
+    public IconButtonModel Model { get; } = model;
+    public string Label { get; set; } = label;
+    public Action Click { get; } = click;
+    public bool IsCheckbox { get; } = isCheckbox;
+    public bool IsVisible { get; set; } = true;
+}
 
 /// <summary>Shares StationeryUI hit models between drawing and input. Inactive and
 /// reactivation frames only synchronize input, preventing clicks through other windows.</summary>

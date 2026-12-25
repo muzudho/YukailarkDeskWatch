@@ -20,7 +20,11 @@ try {
     foreach ($file in @('LICENSE', 'README.md', 'CHANGELOG.md', 'THIRD-PARTY-NOTICES.md')) {
         Copy-Item -LiteralPath (Join-Path $repository $file) -Destination $distribution
     }
-    Copy-Item -LiteralPath (Join-Path $repository 'docs') -Destination $distribution -Recurse
+    $publicDocs = Join-Path $distribution 'docs'
+    New-Item -ItemType Directory -Path $publicDocs -Force | Out-Null
+    foreach ($file in @('ARCHITECTURE.md', 'DEVELOPMENT_DIARY.md', 'FOLDER-INVESTIGATION.md')) {
+        Copy-Item -LiteralPath (Join-Path $repository ('docs/' + $file)) -Destination $publicDocs
+    }
     $licenses = Join-Path $distribution 'licenses'
     New-Item -ItemType Directory -Path $licenses -Force | Out-Null
     Get-ChildItem -LiteralPath (Join-Path $repository 'third_party/licenses') -File | Copy-Item -Destination $licenses
