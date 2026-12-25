@@ -7,3 +7,5 @@
 - NASを必須にしない。利用者の実データやローカル容量履歴をGitへ登録しない。
 - ユカイラークの画像は既存資料を確認して使い、勝手にデザインを変更しない。
 - バージョンを更新したら、docs/DEVELOPMENT_DIARY.md に開発内容・検証結果・残っている課題を追記し、ソースコードとともにコミットして GitHub へ push する。
+- 画面には StationeryUI の抽出部品を使用する。Core と UI は net10.0 の共通コードとし、Windows 固有機能は App ホストへ分離する。
+- StationeryUI の抽出元コミット・変更点・ライセンスを third_party/StationeryUI に記録する。JSON レイアウトの未完成部分を必須にしない。

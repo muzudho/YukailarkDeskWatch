@@ -18,7 +18,9 @@ MIT ライセンスで公開しています。利用・改変・再配布につ�
 
 ## 現在の状態
 
-Windows Forms の常駐アプリを実装済みです。固定ドライブの総容量・使用量・空き容量を起動時と5分ごとに確認します。履歴記録と推移グラフは今後の実装です。
+v0.2.0 開発版で、画面を StationeryUI の抽出部品と MonoGame DesktopGL に移行しました。固定ドライブの容量を起動時と5分ごとに確認し、複数ドライブはページを切り替えて表示します。履歴記録と推移グラフは今後の実装です。
+
+監視・設定・ログの Core と、StationeryUI を使う画面は `net10.0` の共通プロジェクトです。Windows のトレイ・自動起動・フォント描画は Windows ホストへ分離しました。現在の実行アプリは Windows 用で、Linux/macOS のホストは未実装です。構成と抽出範囲は [アーキテクチャ](docs/ARCHITECTURE.md) を参照してください。
 
 ## 起動と使い方
 
@@ -27,6 +29,7 @@ Windows Forms の常駐アプリを実装済みです。固定ドライブの総
 Release ビルド後、`src/YukailarkDeskWatch.App/bin/Release/net10.0-windows/YukailarkDeskWatch.exe` をダブルクリックしてください。.NET 10 Desktop Runtime が必要です。exe と同じフォルダーの DLL・設定ファイルも必要なので、移動するときはフォルダーごと移動します。
 
 - 手動起動では容量一覧と設定画面が開きます。
+- Tab / Shift+Tab で項目を選び、Enter / Space で実行できます。Esc と［トレイに収納］でも画面を収納できます。
 - 画面の × を押すとトレイに収納し、監視を続けます。
 - トレイアイコンをダブルクリック、または右クリック →「画面を開く」で復帰します。アイコンが見えない場合は通知領域の隠れているアイコンも確認してください。
 - もう一度 exe を起動しても二重起動せず、既存の画面が開きます（同じ Windows セッション内）。
@@ -57,13 +60,17 @@ dotnet build YukailarkDeskWatch.slnx -c Release
 ```
 
 キャラクター資料は、隣接するYukaiLarkStateTransitionDiagramリポジトリーにあります。
+StationeryUI の必要なソースとライセンスは `third_party/StationeryUI` に同梱しています。隣接する StationeryUI やゲームオアシスのリポジトリーを配置する必要はありません。JSON レイアウトの作りかけの部分は使用していません。
+
+Windows x64 のランタイム同梱 ZIP は `./scripts/Publish-Windows.ps1` で作成できます。ネイティブ DLL を含むため、exe と同じフォルダーを丸ごと配布・移動してください。
 
 ## 動作検証
 
 ```powershell
+dotnet run --project tests/YukailarkDeskWatch.Core.Tests -c Release
 dotnet run --project tests/YukailarkDeskWatch.SmokeTests -c Release
 ```
 
-Windows の対話セッションで実行してください。手動・バックグラウンド起動、実ドライブ容量の取得、×による収納、再表示要求、トレイメニューによる終了を検証します。自動起動登録や通知設定は変更しません。実際のサインイン時の起動は、アプリのチェックをオンにしてサインインし直して確認してください。
+Core.Tests は画面を開かずに実行します。SmokeTests は Windows の対話セッションで実行し、テスト用ドライブ情報で実際の描画、ページ切り替え、収納・復帰、Windows トレイを確認します。利用者の通知設定や自動起動登録は変更しません。実際のサインイン時の起動は、アプリのチェックをオンにしてサインインし直して確認してください。
 
 ログフォルダー表示の実機テストは `dotnet run --project tests/YukailarkDeskWatch.SmokeTests -c Release -- --verify-folder-opening` です。日本語と空白を含むテストフォルダーを Explorer で開き、実際の表示先を Windows Shell API で確認します。テスト後も Explorer のウィンドウは残ります。

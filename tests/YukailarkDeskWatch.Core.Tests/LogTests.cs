@@ -1,7 +1,7 @@
 using System.Text.Json;
-using YukailarkDeskWatch.App;
+using YukailarkDeskWatch.Core;
 
-namespace YukailarkDeskWatch.SmokeTests;
+namespace YukailarkDeskWatch.Core.Tests;
 
 internal static class LogTests
 {

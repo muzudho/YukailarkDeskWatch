@@ -8,4 +8,8 @@
     <AssemblyName>YukailarkDeskWatch</AssemblyName>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../YukailarkDeskWatch.UI/YukailarkDeskWatch.UI.csproj" />
+    <Compile Include="../../third_party/StationeryUI/Windows/WindowsTextRasterizer.cs" Link="Platform/WindowsTextRasterizer.cs" />
+  </ItemGroup>
 </Project>

@@ -2,8 +2,13 @@
   <Folder Name="/src/">
     <Project Path="src/YukailarkDeskWatch.App/YukailarkDeskWatch.App.csproj" />
     <Project Path="src/YukailarkDeskWatch.Core/YukailarkDeskWatch.Core.csproj" />
+    <Project Path="src/YukailarkDeskWatch.UI/YukailarkDeskWatch.UI.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/YukailarkDeskWatch.SmokeTests/YukailarkDeskWatch.SmokeTests.csproj" />
+    <Project Path="tests/YukailarkDeskWatch.Core.Tests/YukailarkDeskWatch.Core.Tests.csproj" />
+  </Folder>
+  <Folder Name="/third_party/">
+    <Project Path="third_party/StationeryUI/StationeryUI.Subset.csproj" />
   </Folder>
 </Solution>

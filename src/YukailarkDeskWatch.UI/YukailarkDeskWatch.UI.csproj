@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../YukailarkDeskWatch.Core/YukailarkDeskWatch.Core.csproj" />
+    <ProjectReference Include="../../third_party/StationeryUI/StationeryUI.Subset.csproj" />
+  </ItemGroup>
+</Project>

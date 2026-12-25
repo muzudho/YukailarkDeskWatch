@@ -2,9 +2,9 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
 
-namespace YukailarkDeskWatch.App;
+namespace YukailarkDeskWatch.Core;
 
-internal static class AppLog
+public static class AppLog
 {
     public static string DirectoryPath { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YukailarkDeskWatch", "logs");

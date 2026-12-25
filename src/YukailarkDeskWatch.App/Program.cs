@@ -1,8 +1,14 @@
+using Microsoft.Win32;
+using StationeryUI.Windows;
+using YukailarkDeskWatch.Core;
+using YukailarkDeskWatch.UI;
+
 namespace YukailarkDeskWatch.App;
 
 internal static class Program
 {
     private static int reportingFatalError;
+    private static DeskWatchGame? runningGame;
 
     [STAThread]
     private static void Main(string[] args)
@@ -11,7 +17,7 @@ internal static class Program
         Application.ThreadException += (_, e) =>
         {
             ReportFatalError("UiUnhandledException", e.Exception);
-            Application.Exit();
+            runningGame?.RequestExit();
         };
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             AppLog.Error("RuntimeUnhandledException", e.ExceptionObject as Exception ?? new Exception(e.ExceptionObject?.ToString()));
@@ -32,8 +38,15 @@ internal static class Program
             }
             AppLog.Operation("ApplicationStarted", $"background={args.Contains("--background")}; executable={Environment.ProcessPath}; workingDirectory={Environment.CurrentDirectory}");
             ApplicationConfiguration.Initialize();
-            using var form = new WatchForm(show, args.Contains("--background"));
-            Application.Run(form);
+            using var desktop = new WindowsDesktopServices();
+            using var game = new DeskWatchGame(desktop, new WindowsTextRasterizer("Meiryo"), background: args.Contains("--background"));
+            runningGame = game;
+            desktop.Attach(game);
+            game.Updated += () => { if (show.WaitOne(0)) game.NotifyExistingInstance(); };
+            SessionEndingEventHandler ending = (_, _) => game.RequestExit();
+            SystemEvents.SessionEnding += ending;
+            try { game.Run(); }
+            finally { SystemEvents.SessionEnding -= ending; runningGame = null; }
             AppLog.Operation("ApplicationStopped");
             mutex.ReleaseMutex();
         }
