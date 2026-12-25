@@ -20,6 +20,8 @@ Windows Forms の常駐アプリを実装済みです。固定ドライブの総
 
 ## 起動と使い方
 
+配布版は [GitHub Releases](https://github.com/muzudho/YukailarkDeskWatch/releases) の `YukailarkDeskWatch-v0.1.0-win-x64.zip` をダウンロードし、フォルダー全体を展開して `YukailarkDeskWatch.exe` をダブルクリックしてください。Windows x64 用で、.NET ランタイムは同梱しています。署名のないアプリのため Windows が警告を表示する場合があります。
+
 Release ビルド後、`src/YukailarkDeskWatch.App/bin/Release/net10.0-windows/YukailarkDeskWatch.exe` をダブルクリックしてください。.NET 10 Desktop Runtime が必要です。exe と同じフォルダーの DLL・設定ファイルも必要なので、移動するときはフォルダーごと移動します。
 
 - 手動起動では容量一覧と設定画面が開きます。
