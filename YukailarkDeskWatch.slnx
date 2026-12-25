@@ -1,5 +1,9 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/YukailarkDeskWatch.App/YukailarkDeskWatch.App.csproj" />
     <Project Path="src/YukailarkDeskWatch.Core/YukailarkDeskWatch.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/YukailarkDeskWatch.SmokeTests/YukailarkDeskWatch.SmokeTests.csproj" />
   </Folder>
 </Solution>
