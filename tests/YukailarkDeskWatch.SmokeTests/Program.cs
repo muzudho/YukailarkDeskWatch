@@ -6,10 +6,16 @@ namespace YukailarkDeskWatch.SmokeTests;
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        if (args.Contains("--verify-folder-opening"))
+        {
+            FolderOpenTests.Run();
+            return;
+        }
+        LogTests.Run();
         foreach (bool background in new[] { false, true })
         {
             using var signal = new EventWaitHandle(false, EventResetMode.AutoReset);

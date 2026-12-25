@@ -54,34 +54,48 @@ internal sealed class WatchForm : Form
         layout.Controls.Add(options, 0, 2);
         var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
         actions.Controls.Add(refresh);
+        var logs = new Button { Text = "ログフォルダーを開く", AutoSize = true };
+        logs.Click += (_, _) => OpenLogFolder();
+        actions.Controls.Add(logs);
         actions.Controls.Add(new Label { AutoSize = true, Text = "5 分ごとに確認 ／ × でトレイに収納", Margin = new Padding(10) });
         layout.Controls.Add(actions, 0, 3);
         Controls.Add(layout);
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("画面を開く", null, (_, _) => OpenWindow());
-        menu.Items.Add("今すぐ確認", null, async (_, _) => await CheckDrivesAsync());
+        menu.Items.Add("今すぐ確認", null, async (_, _) => await CheckDrivesAsync("tray"));
+        menu.Items.Add("ログフォルダーを開く", null, (_, _) => OpenLogFolder());
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("終了", null, (_, _) => { exiting = true; Close(); });
+        menu.Items.Add("終了", null, (_, _) => { AppLog.Operation("ExitRequested"); exiting = true; Close(); });
         tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "Yukailark's Desk Watch", ContextMenuStrip = menu, Visible = true };
         tray.DoubleClick += (_, _) => OpenWindow();
         LoadSettings();
         try { startup.Checked = StartupRegistration.Enabled; }
         catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
         {
+            AppLog.Error("StartupSettingReadFailed", ex);
             startup.Enabled = false;
             status.Text = "自動起動設定を読み取れません: " + ex.Message;
         }
         loading = false;
         startup.CheckedChanged += (_, _) => ChangeStartup();
-        notifications.CheckedChanged += (_, _) => SaveSettings();
-        refresh.Click += async (_, _) => await CheckDrivesAsync();
+        notifications.CheckedChanged += (_, _) =>
+        {
+            AppLog.Operation("NotificationSettingChanged", $"enabled={notifications.Checked}");
+            SaveSettings();
+        };
+        refresh.Click += async (_, _) => await CheckDrivesAsync("button");
         timer.Tick += async (_, _) =>
         {
-            if (showEvent.WaitOne(0)) OpenWindow();
-            if (DateTime.UtcNow >= nextCheck) await CheckDrivesAsync();
+            if (showEvent.WaitOne(0))
+            {
+                AppLog.Operation("ExistingInstanceActivated");
+                OpenWindow();
+            }
+            if (DateTime.UtcNow >= nextCheck) await CheckDrivesAsync("timer");
         };
         timer.Start();
+        AppLog.Operation("TrayMonitoringStarted", $"background={background}");
     }
 
     protected override void SetVisibleCore(bool value)
@@ -96,6 +110,7 @@ internal sealed class WatchForm : Form
 
     private void OpenWindow()
     {
+        AppLog.Operation("WindowOpened");
         Show();
         WindowState = FormWindowState.Normal;
         Activate();
@@ -107,12 +122,14 @@ internal sealed class WatchForm : Form
         {
             e.Cancel = true;
             Hide();
+            AppLog.Operation("WindowHiddenToTray");
             if (!hideNoticeShown)
             {
                 tray.ShowBalloonTip(3000, Text, "トレイで監視を続けています。完全に終了するにはトレイを右クリックして［終了］を選んでください。", ToolTipIcon.Info);
                 hideNoticeShown = true;
             }
         }
+        else AppLog.Operation("WindowClosing", $"reason={e.CloseReason}");
         base.OnFormClosing(e);
     }
 
@@ -128,12 +145,13 @@ internal sealed class WatchForm : Form
         base.Dispose(disposing);
     }
 
-    private async Task CheckDrivesAsync()
+    private async Task CheckDrivesAsync(string source)
     {
         if (checking || exiting) return;
         checking = true;
         refresh.Enabled = false;
         nextCheck = DateTime.UtcNow.AddMinutes(5);
+        AppLog.Operation("DriveCheckStarted", $"source={source}");
         try
         {
             var rows = await Task.Run(() =>
@@ -148,6 +166,7 @@ internal sealed class WatchForm : Form
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
+                        AppLog.Error("DriveReadFailed", ex, $"drive={drive.Name}");
                         result.Add(new DriveReading(drive.Name, 0, 0, "取得できません"));
                     }
                 }
@@ -167,14 +186,20 @@ internal sealed class WatchForm : Form
                 if (freePercent < 10)
                 {
                     if (notifications.Checked && warned.Add(row.Name))
+                    {
+                        AppLog.Operation("LowSpaceNotificationRequested", $"drive={row.Name}");
                         tray.ShowBalloonTip(5000, "ドライブの空き容量が少なくなっています", $"{row.Name} の空き容量: {FormatBytes(row.Free)} ({freePercent:F1}%)", ToolTipIcon.Warning);
+                    }
                 }
                 else warned.Remove(row.Name);
             }
             status.Text = $"最終確認: {DateTime.Now:yyyy/MM/dd HH:mm:ss}　（内蔵・ローカル固定ドライブ）";
+            AppLog.Operation("DriveCheckCompleted", $"drives={rows.Count}; failed={rows.Count(row => row.Error is not null)}");
+            if (AppLog.LastWriteError is not null) status.Text += "　ログ保存に失敗しています";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            AppLog.Error("DriveCheckFailed", ex);
             if (!IsDisposed) status.Text = "容量を取得できませんでした。次回の確認で再試行します: " + ex.Message;
         }
         finally
@@ -189,9 +214,15 @@ internal sealed class WatchForm : Form
     private void ChangeStartup()
     {
         if (loading) return;
-        try { StartupRegistration.SetEnabled(startup.Checked); }
+        AppLog.Operation("StartupSettingChangeRequested", $"enabled={startup.Checked}");
+        try
+        {
+            StartupRegistration.SetEnabled(startup.Checked);
+            AppLog.Operation("StartupSettingChanged", $"enabled={startup.Checked}");
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
+            AppLog.Error("StartupSettingChangeFailed", ex);
             loading = true;
             startup.Checked = !startup.Checked;
             loading = false;
@@ -209,6 +240,7 @@ internal sealed class WatchForm : Form
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
+            AppLog.Error("SettingsLoadFailed", ex);
             status.Text = "設定を読み込めなかったため、初期設定で起動しました。";
         }
     }
@@ -221,10 +253,29 @@ internal sealed class WatchForm : Form
             string temporary = SettingsPath + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(new Settings(notifications.Checked)));
             File.Move(temporary, SettingsPath, true);
+            AppLog.Operation("SettingsSaved");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            AppLog.Error("SettingsSaveFailed", ex);
             MessageBox.Show(this, "設定を保存できませんでした。\n" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private void OpenLogFolder()
+    {
+        AppLog.Operation("LogFolderOpenRequested");
+        try
+        {
+            FolderOpener.Open(AppLog.DirectoryPath);
+            AppLog.Operation("LogFolderOpened");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Security.SecurityException)
+        {
+            AppLog.Error("LogFolderOpenFailed", ex, "method=ExplorerDirect; directory=" + AppLog.DirectoryPath);
+            string loggingFailure = AppLog.LastWriteError is null ? "" : "\n\nエラーログの保存にも失敗しました: " + AppLog.LastWriteError;
+            MessageBox.Show(this, "ログフォルダーを開けませんでした。\n" + AppLog.DirectoryPath + "\n" + ex.Message + loggingFailure,
+                Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
