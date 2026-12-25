@@ -1,13 +1,16 @@
 namespace YukailarkDeskWatch.Core;
 
-/// <summary>A completed, read-only view of a directory. Only the largest three
-/// child subtrees are retained; all other children contribute to the Other totals.</summary>
+/// <summary>Completed directory metadata, with ranked children and a top-three summary.
+/// File names are not retained here.</summary>
 public sealed class FolderNode
 {
     private readonly List<FolderNode> top = [];
+    private readonly List<FolderNode> folders = [];
     public string FullPath { get; }
     public string Name { get; }
     public IReadOnlyList<FolderNode> TopFolders => top;
+    public IReadOnlyList<FolderNode> Folders => folders;
+    public FolderNode? Parent { get; private set; }
     public long TotalBytes { get; private set; }
     public long TotalFileCount { get; private set; }
     public long SubfolderCount { get; private set; }
@@ -29,6 +32,8 @@ public sealed class FolderNode
 
     internal void AddChild(FolderNode child)
     {
+        child.Parent = this;
+        folders.Add(child);
         checked
         {
             TotalBytes += child.TotalBytes;
@@ -38,18 +43,26 @@ public sealed class FolderNode
             SkippedLinkCount += child.SkippedLinkCount;
         }
         top.Add(child);
-        top.Sort((left, right) =>
-        {
-            int comparison = right.TotalBytes.CompareTo(left.TotalBytes);
-            if (comparison == 0) comparison = StringComparer.OrdinalIgnoreCase.Compare(left.Name, right.Name);
-            return comparison != 0 ? comparison : StringComparer.Ordinal.Compare(left.Name, right.Name);
-        });
+        top.Sort(Compare);
         if (top.Count <= 3) return;
         var other = top[^1];
         top.RemoveAt(top.Count - 1);
         checked { OtherFolderBytes += other.TotalBytes; OtherFileCount += other.TotalFileCount; OtherFolderCount++; }
     }
+
+    internal void Complete(Action checkpoint) => ScanSort.Sort(folders, Compare, checkpoint);
+    private static int Compare(FolderNode left, FolderNode right)
+    {
+        int comparison = right.TotalBytes.CompareTo(left.TotalBytes);
+        if (comparison == 0) comparison = StringComparer.OrdinalIgnoreCase.Compare(left.Name, right.Name);
+        return comparison != 0 ? comparison : StringComparer.Ordinal.Compare(left.Name, right.Name);
+    }
 }
 
 public sealed record FolderScanProgress(long Files, long Folders, long Bytes, string CurrentFolder, TimeSpan Elapsed);
-public sealed record FolderScanResult(FolderNode Root, TimeSpan Elapsed, DateTimeOffset CompletedAt);
+public sealed record FolderScanResult(FolderNode Root, TimeSpan Elapsed, DateTimeOffset CompletedAt)
+{
+    public IReadOnlyList<GeneratedFolderCandidate> GeneratedFolders { get; init; } = [];
+    public IReadOnlyList<LargeFile> LargestFiles { get; init; } = [];
+    public IReadOnlyList<FileTypeTotal> FileTypes { get; init; } = [];
+}

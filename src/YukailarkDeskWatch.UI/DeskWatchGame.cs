@@ -19,6 +19,7 @@ public partial class DeskWatchGame : Game
     private readonly GraphicsDeviceManager graphics;
     private readonly IDesktopServices desktop;
     private readonly ITextRasterizer rasterizer;
+    private readonly byte[]? windowIcon;
     private readonly ConcurrentQueue<Action> commands = new();
     private StationeryInput input = new();
     private readonly UiViewport viewport = new();
@@ -33,15 +34,17 @@ public partial class DeskWatchGame : Game
     public WatchSession Session { get; }
     public bool IsHidden => hidden;
     public bool NativeWindowVisible => loaded && SdlWindowVisibility.IsVisible(Window.Handle);
+    public bool WindowIconApplied { get; private set; }
     public IReadOnlyList<WatchButton> Buttons => buttons;
     public event Action? FrameRendered;
     public event Action? Updated;
     public event Action? ActivatedExistingInstance;
 
-    public DeskWatchGame(IDesktopServices desktop, ITextRasterizer rasterizer, WatchSession? session = null, bool background = false)
+    public DeskWatchGame(IDesktopServices desktop, ITextRasterizer rasterizer, WatchSession? session = null, bool background = false, byte[]? windowIcon = null)
     {
         this.desktop = desktop;
         this.rasterizer = rasterizer;
+        this.windowIcon = windowIcon;
         Session = session ?? new();
         hidden = background;
         graphics = new(this)
@@ -74,6 +77,19 @@ public partial class DeskWatchGame : Game
         pixel.SetData(new[] { Color.White });
         text = new(GraphicsDevice, sprites, rasterizer);
         loaded = true;
+        if (windowIcon is not null)
+        {
+            try
+            {
+                using var stream = new MemoryStream(windowIcon, false);
+                using var icon = Texture2D.FromStream(GraphicsDevice, stream);
+                var pixels = new byte[checked(icon.Width * icon.Height * 4)];
+                icon.GetData(pixels);
+                SdlWindowVisibility.SetIcon(Window.Handle, icon.Width, icon.Height, pixels);
+                WindowIconApplied = true;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { AppLog.Error("WindowIconLoadFailed", ex); }
+        }
         try { startupAvailable = desktop.StartupAvailable; startupEnabled = startupAvailable && desktop.StartupEnabled; }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -179,7 +195,7 @@ public partial class DeskWatchGame : Game
         string? notice = Session.Notice ?? (AppLog.LastWriteError is null ? null : "ログの保存に失敗しています。保存先の権限・空き容量を確認してください。");
         if (notice is not null && !investigationPage) Label(notice, new(30, 705, 810, 24), 15, color: new(164, 68, 42));
         else Label(investigationPage ? "論理容量の合計です。圧縮・ハードリンク等によりドライブ使用量とは異なります。" : "× / Esc でトレイへ収納   ・   Tab と Enter / Space でも操作できます", new(30, 705, 810, 24), 14);
-        string version = GetType().Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.3.0";
+        string version = GetType().Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.4.0";
         Label("v" + version, new(875, 700, 100, 26), 15);
         sprites.End();
         text.EndFrame();

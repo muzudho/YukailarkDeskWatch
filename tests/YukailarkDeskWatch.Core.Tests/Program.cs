@@ -13,6 +13,7 @@ internal static class Program
         TestSession();
         TestInput();
         FolderScanTests.Run();
+        FindingsTests.Run();
     }
 
     private static void TestSession()

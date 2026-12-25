@@ -39,7 +39,7 @@ internal static class Program
             AppLog.Operation("ApplicationStarted", $"background={args.Contains("--background")}; executable={Environment.ProcessPath}; workingDirectory={Environment.CurrentDirectory}");
             ApplicationConfiguration.Initialize();
             using var desktop = new WindowsDesktopServices();
-            using var game = new DeskWatchGame(desktop, new WindowsTextRasterizer("Meiryo"), background: args.Contains("--background"));
+            using var game = new DeskWatchGame(desktop, new WindowsTextRasterizer("Meiryo"), background: args.Contains("--background"), windowIcon: AppAssets.LoadWindowIcon());
             runningGame = game;
             desktop.Attach(game);
             game.Updated += () => { if (show.WaitOne(0)) game.NotifyExistingInstance(); };

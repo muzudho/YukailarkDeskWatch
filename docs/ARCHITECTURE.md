@@ -12,6 +12,12 @@
 v0.3.0 のフォルダー調査は Core の FolderScanner / FolderInvestigation と UI の FolderTreeView / DeskWatchGame.Investigation に分離する。
 Windows のフォルダー選択ダイアログは IDesktopServices の非同期メソッドからトレイスレッドへ依頼し、ダイアログ表示中は背後の画面入力を抑止する。
 仕様と制限は [フォルダー調査](FOLDER-INVESTIGATION.md) を参照。
+v0.4.0 は全フォルダーメタデータ、最上位の生成物候補、上位20ファイル、種類別合計を同じ走査で生成する。
+ソート中も定期的に休憩とキャンセル確認を行う。UI の InvestigationResults は結果だけを使って一覧と階層を切り替える。
+ファイルを選んだときの Explorer 操作は親フォルダーだけを開き、削除・移動・ファイル実行は提供しない。
+
+アイコンは Windows ホストの埋め込みリソースからロードする。ICO は exe とトレイ、PNG は共通UIへ渡して SDL のウィンドウに設定する。
+マスターPNGと制作記録は App/Assets、再変換は scripts/Build-AppIcon.ps1。実行時に外部アイコンファイルの配置を必要としない。
 
 画面のための Form・DataGridView・CheckBox は使用しない。Windows ホストでは NotifyIcon、ContextMenuStrip、Windows の致命的エラーダイアログのために Windows Forms を参照する。
 Core と UI は Windows Forms・Win32・レジストリー・System.Drawing に依存しない。

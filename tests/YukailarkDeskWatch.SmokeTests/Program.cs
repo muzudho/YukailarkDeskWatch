@@ -14,11 +14,15 @@ internal static class Program
         if (args.Contains("--verify-folder-opening")) { FolderOpenTests.Run(); return; }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        using (var icon = AppAssets.LoadTrayIcon())
+            Assert(icon.Width > 0 && icon.Height > 0, "embedded tray icon loads");
+        TestMissingFolderTarget();
         if (args.Contains("--verify-native-folder-picker")) { RunNativeFolderPicker(); return; }
         RunScreen(false);
         RunScreen(true);
         RunWindowsTray();
         RunInvestigation();
+        RunFindings();
     }
 
     private static void RunWindowsTray()
@@ -31,7 +35,7 @@ internal static class Program
             return Task.FromResult<IReadOnlyList<DriveReading>>([new("Test", 100, 50)]);
         });
         using var desktop = new WindowsDesktopServices();
-        using var game = new DeskWatchGame(desktop, new WindowsTextRasterizer("Meiryo"), session);
+        using var game = new DeskWatchGame(desktop, new WindowsTextRasterizer("Meiryo"), session, windowIcon: AppAssets.LoadWindowIcon());
         desktop.Attach(game);
         var context = (SynchronizationContext)typeof(WindowsDesktopServices).GetField("context", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(desktop)!;
         var tray = (NotifyIcon)typeof(WindowsDesktopServices).GetField("tray", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(desktop)!;
@@ -39,7 +43,11 @@ internal static class Program
         game.Updated += () =>
         {
             if (DateTime.UtcNow > deadline) throw new Exception("Windows tray integration timed out.");
-            if (stage == 0 && session.Readings.Count == 1) { game.Exit(); stage = 1; }
+            if (stage == 0 && session.Readings.Count == 1)
+            {
+                Assert(game.WindowIconApplied, "custom SDL window icon applied");
+                game.Exit(); stage = 1;
+            }
             else if (stage == 1 && game.IsHidden)
             {
                 context.Post(_ => ((ToolStripMenuItem)tray.ContextMenuStrip!.Items[0]).PerformClick(), null);
@@ -61,7 +69,7 @@ internal static class Program
         desktop.Dispose();
         var thread = (Thread)typeof(WindowsDesktopServices).GetField("thread", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(desktop)!;
         Assert(!thread.IsAlive, "tray thread terminates");
-        Console.WriteLine("PASS: real Windows tray show, refresh, exit and thread cleanup");
+        Console.WriteLine("PASS: custom tray/window icons, real Windows tray show, refresh, exit and thread cleanup");
     }
 
     private static void RunNativeFolderPicker()
@@ -142,6 +150,14 @@ internal static class Program
     }
 
     private static void Assert(bool condition, string message) { if (!condition) throw new Exception("FAIL: " + message); }
+    private static void TestMissingFolderTarget()
+    {
+        string missing = Path.Combine(AppContext.BaseDirectory, "missing-target-" + Guid.NewGuid().ToString("N"));
+        try { FolderOpener.OpenExisting(missing); throw new Exception("Expected missing-folder error"); }
+        catch (IOException) { }
+        Assert(!Directory.Exists(missing), "opening a stale result does not recreate the folder");
+        Console.WriteLine("PASS: missing result folder is not recreated");
+    }
     private static void RunInvestigation()
     {
         string root = Path.Combine(AppContext.BaseDirectory, "investigation-ui-tests", Guid.NewGuid().ToString("N"));
@@ -205,15 +221,94 @@ internal static class Program
         void Click(string id) => game.Buttons.Single(button => button.Id == id).Click();
     }
 
+    private static void RunFindings()
+    {
+        string output = Path.Combine(AppContext.BaseDirectory, "findings-ui-tests", Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(output, "data");
+        Write("project/bin/app.dll", 400); Write("project/bin/nested/obj/cache", 50);
+        Write("project/artifacts/release.zip", 800); Write("project/artifacts/tools/bin/tool.exe", 100);
+        Write("another/obj/cache", 300); Write("media/video.mp4", 2000);
+        Write("small-one/f.txt", 30); Write("small-two/f.txt", 20);
+        var desktop = new TestDesktop { FolderChoice = root };
+        var monitor = new WatchSession(new(Path.Combine(output, "settings")), () => Task.FromResult<IReadOnlyList<DriveReading>>([]));
+        using var game = new DeskWatchGame(desktop, new WindowsTextRasterizer("Meiryo"), monitor);
+        int stage = 0;
+        var deadline = DateTime.UtcNow.AddSeconds(90);
+        FolderScanResult? result = null;
+        game.Updated += () =>
+        {
+            if (DateTime.UtcNow > deadline) throw new Exception("Findings UI integration timed out.");
+            if (stage == 0) { Click("investigate-tab"); Click("choose-folder"); stage = 1; }
+            else if (stage == 1 && game.Investigation.SelectedPath is not null) { Click("start-scan"); stage = 2; }
+            else if (stage == 2 && game.Investigation.Result is { } completed)
+            {
+                result = completed;
+                Assert(result.GeneratedFolders.Count == 3, "three topmost candidate roots");
+                Click("view-bin"); Assert(game.Results.Rows.Count == 1, "bin listing");
+                stage = 3;
+            }
+            else if (stage == 4)
+            {
+                Click("tree-row-0"); Click("result-open"); Click("result-copy");
+                Assert(desktop.LastOpenedFolder == game.Results.Rows[0].FullPath && desktop.LastCopiedPath == game.Results.Rows[0].FullPath, "folder open and full-path copy dispatch");
+                Click("result-drill"); Assert(game.Results.Scope?.Name == "bin", "candidate drill down");
+                Click("result-back"); Assert(game.Results.Scope?.Name == "project", "cached parent navigation");
+                Click("view-artifacts"); Assert(game.Results.Rows.Count == 1 && game.Results.Rows[0].Bytes == 900, "artifacts outer aggregate");
+                Click("view-obj"); Assert(game.Results.Rows.Count == 1, "obj listing");
+                stage = 5;
+            }
+            else if (stage == 5)
+            {
+                Click("view-files"); Click("tree-row-0"); Click("result-open"); Click("result-copy");
+                Assert(desktop.LastOpenedFolder == Path.GetDirectoryName(result!.LargestFiles[0].FullPath), "large-file action opens its containing folder");
+                Assert(desktop.LastCopiedPath == result.LargestFiles[0].FullPath, "large-file copy preserves full filename");
+                stage = 6;
+            }
+            else if (stage == 6)
+            {
+                Click("view-types");
+                Assert(game.Results.TotalBytes == result!.Root.TotalBytes, "type totals match root");
+                Assert(!game.Buttons.Single(button => button.Id == "result-open").Model.IsEnabled, "type rows cannot open or execute files");
+                Click("view-folders"); Assert(game.Results.Rows.Count == result.Root.Folders.Count, "all root children listed");
+                Click("view-tree"); Click("tree-collapse"); Click("tree-row-0");
+                int other = game.FolderTree.Rows.Select((row, index) => (row, index)).First(item => item.row.Kind == FolderTreeRowKind.OtherFolders).index;
+                Assert(other < 8, "Other visible after root-only expansion");
+                Click("tree-row-" + other);
+                Assert(game.Results.OnlyOther && game.Results.TotalBytes == result.Root.OtherFolderBytes, "Other opens fourth-and-lower cached list");
+                Assert(ReferenceEquals(result, game.Investigation.Result), "all result views reuse the same scan");
+                game.RequestExit(); stage = 7;
+            }
+        };
+        game.FrameRendered += () =>
+        {
+            if (stage != 3) return;
+            game.SaveScreenshot(Path.Combine(output, "bin-list.png")); stage = 4;
+        };
+        game.Run();
+        Assert(stage == 7, "findings UI completed");
+        Console.WriteLine("PASS: bin/obj/artifacts lists, cached Other/all folders, large files, type totals, folder-only open and full-path copy dispatch");
+        Console.WriteLine("Screenshot: " + Path.Combine(output, "bin-list.png"));
+        void Click(string id) => game.Buttons.Single(button => button.Id == id).Click();
+        void Write(string relative, int length)
+        {
+            string path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, new byte[length]);
+        }
+    }
+
     private sealed class TestDesktop : IDesktopServices
     {
         public bool StartupAvailable => false;
         public bool StartupEnabled => false;
         public int OpenedLogs, Notifications;
         public string? FolderChoice;
+        public string? LastOpenedFolder, LastCopiedPath;
         public void SetStartup(bool enabled) => throw new NotSupportedException();
         public void OpenLogFolder() => OpenedLogs++;
         public void NotifyLowSpace(DriveReading reading) => Notifications++;
         public Task<string?> ChooseFolderAsync(string? initialPath) => Task.FromResult(FolderChoice);
+        public void OpenFolder(string path) => LastOpenedFolder = path;
+        public Task CopyPathAsync(string path) { LastCopiedPath = path; return Task.CompletedTask; }
     }
 }

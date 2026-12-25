@@ -11,4 +11,6 @@ public interface IDesktopServices
     void OpenLogFolder();
     void NotifyLowSpace(DriveReading reading);
     Task<string?> ChooseFolderAsync(string? initialPath);
+    void OpenFolder(string path);
+    Task CopyPathAsync(string path);
 }

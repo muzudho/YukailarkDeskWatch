@@ -16,6 +16,18 @@ internal sealed class WindowsDesktopServices : IDesktopServices, IDisposable
     public bool StartupEnabled => StartupRegistration.Enabled;
     public void SetStartup(bool enabled) => StartupRegistration.SetEnabled(enabled);
     public void OpenLogFolder() => FolderOpener.Open(AppLog.DirectoryPath);
+    public void OpenFolder(string path) => FolderOpener.OpenExisting(path);
+    public Task CopyPathAsync(string path)
+    {
+        if (context is null) throw new InvalidOperationException("Windows ホストが起動していません。");
+        var copied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        context.Post(_ =>
+        {
+            try { Clipboard.SetText(path); copied.TrySetResult(); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { copied.TrySetException(ex); }
+        }, null);
+        return copied.Task;
+    }
 
     public Task<string?> ChooseFolderAsync(string? initialPath)
     {
@@ -54,7 +66,7 @@ internal sealed class WindowsDesktopServices : IDesktopServices, IDisposable
                 menu.Items.Add("ログフォルダーを開く", null, (_, _) => game.RequestOpenLogs());
                 menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add("終了", null, (_, _) => game.RequestExit());
-                using var icon = (Icon)SystemIcons.Application.Clone();
+                using var icon = AppAssets.LoadTrayIcon();
                 using var notify = new NotifyIcon { Icon = icon, Text = "Yukailark's Desk Watch", ContextMenuStrip = menu, Visible = true };
                 tray = notify;
                 notify.DoubleClick += (_, _) => game.RequestShow();

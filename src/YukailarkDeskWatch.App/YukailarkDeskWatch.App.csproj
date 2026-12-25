@@ -7,9 +7,12 @@
     <Nullable>enable</Nullable>
     <AssemblyName>YukailarkDeskWatch</AssemblyName>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <ApplicationIcon>Assets/desk-watch.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../YukailarkDeskWatch.UI/YukailarkDeskWatch.UI.csproj" />
     <Compile Include="../../third_party/StationeryUI/Windows/WindowsTextRasterizer.cs" Link="Platform/WindowsTextRasterizer.cs" />
+    <EmbeddedResource Include="Assets/desk-watch.ico" LogicalName="YukailarkDeskWatch.AppIcon.ico" />
+    <EmbeddedResource Include="Assets/desk-watch-window.png" LogicalName="YukailarkDeskWatch.AppIcon.png" />
   </ItemGroup>
 </Project>

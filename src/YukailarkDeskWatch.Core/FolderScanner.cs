@@ -4,7 +4,7 @@ using System.Security;
 namespace YukailarkDeskWatch.Core;
 
 /// <summary>One metadata-only depth-first traversal. Uses an explicit stack, never
-/// follows reparse points, and holds no per-file list or persistent scan history.</summary>
+/// follows reparse points, and retains only twenty file names plus directory metadata.</summary>
 public sealed class FolderScanner
 {
     private readonly IFolderFileSystem fileSystem;
@@ -19,6 +19,7 @@ public sealed class FolderScanner
         token.ThrowIfCancellationRequested();
         var watch = Stopwatch.StartNew();
         var pacer = new ScanPacer();
+        var findings = new ScanFindings();
         string path = Path.GetFullPath(rootPath);
         var attributes = fileSystem.Attributes(path);
         if ((attributes & FileAttributes.Directory) == 0) throw new IOException("調査対象はフォルダーを指定してください。");
@@ -44,7 +45,8 @@ public sealed class FolderScanner
                     try
                     {
                         // Recheck before opening, in case an entry changed after enumeration.
-                        if ((fileSystem.Attributes(current) & FileAttributes.ReparsePoint) != 0) frame.Node.SkippedLinkCount++;
+                        if ((fileSystem.Attributes(current) & FileAttributes.ReparsePoint) != 0)
+                        { frame.Node.SkippedLinkCount++; frame.SkippedLink = true; }
                         else frame.Entries = fileSystem.Enumerate(current).GetEnumerator();
                     }
                     catch (Exception ex) when (IsReadError(ex)) { Failed(frame.Node, ex, current); }
@@ -57,6 +59,9 @@ public sealed class FolderScanner
                 }
                 if (!hasEntry)
                 {
+                    frame.Node.Complete(Checkpoint);
+                    if (!frame.HasNamedAncestor && !frame.SkippedLink && frame.Kind is { } kind)
+                        findings.AddCandidate(kind, frame.Node);
                     frame.Dispose();
                     stack.Pop();
                     if (stack.TryPeek(out var parent)) parent.Node.AddChild(frame.Node);
@@ -69,16 +74,19 @@ public sealed class FolderScanner
                 if (entry.IsDirectory)
                 {
                     folders++;
-                    stack.Push(new(new FolderNode(entry.FullPath, entry.Name)));
+                    stack.Push(new(new FolderNode(entry.FullPath, entry.Name), frame.HasNamedAncestor || frame.Kind is not null));
                 }
                 else
                 {
                     frame.Node.AddFile(entry.Length);
+                    findings.AddFile(entry.FullPath, entry.Name, entry.Length);
                     checked { files++; bytes += entry.Length; }
                 }
             }
+            var result = findings.Complete(root, () => watch.Elapsed, Checkpoint);
+            token.ThrowIfCancellationRequested();
             Report(true);
-            return new(root, watch.Elapsed, DateTimeOffset.UtcNow);
+            return result;
         }
         finally
         {
@@ -97,13 +105,17 @@ public sealed class FolderScanner
             nextReport = watch.ElapsedMilliseconds + 100;
             progress?.Report(new(files, folders, bytes, current, watch.Elapsed));
         }
+        void Checkpoint() { token.ThrowIfCancellationRequested(); pacer.Checkpoint(token); Report(); }
     }
 
     internal static bool IsReadError(Exception exception) => exception is IOException or UnauthorizedAccessException or SecurityException;
 
-    private sealed class Frame(FolderNode node) : IDisposable
+    private sealed class Frame(FolderNode node, bool hasNamedAncestor = false) : IDisposable
     {
         public FolderNode Node { get; } = node;
+        public bool HasNamedAncestor { get; } = hasNamedAncestor;
+        public GeneratedFolderKind? Kind { get; } = ScanFindings.ClassifyFolder(node.Name);
+        public bool SkippedLink;
         public bool Opened;
         public IEnumerator<FolderEntry>? Entries;
         public void Dispose()
